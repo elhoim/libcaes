@@ -50,6 +50,15 @@ enum LIBCAES_CRYPT_MODES
 
 #endif /* !defined( HAVE_LOCAL_LIBCAES ) */
 
+/* The chaining modes
+ */
+enum LIBCAES_CHAINING_MODES
+{
+	LIBCAES_CHAINING_MODE_NONE		= 0,
+	LIBCAES_CHAINING_MODE_CBC		= 1,
+	LIBCAES_CHAINING_MODE_ECB		= 2
+};
+
 #if defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_AES_H ) && defined( HAVE_AES_ECB_ENCRYPT )
 #define LIBCAES_HAVE_AES_SUPPORT
 

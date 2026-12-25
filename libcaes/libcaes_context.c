@@ -570,6 +570,8 @@ int libcaes_context_set_key(
 	}
 
 #elif defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_EVP_H ) && ( defined( HAVE_EVP_CRYPTO_AES_CBC ) || defined( HAVE_EVP_CRYPTO_AES_ECB ) )
+	internal_context->cipher_chaining_mode = LIBCAES_CHAINING_MODE_NONE;
+
 	if( memory_copy(
 	     internal_context->key,
 	     key,
@@ -1174,6 +1176,295 @@ int libcaes_internal_context_set_encryption_key(
 
 #endif /* !defined( LIBCAES_HAVE_AES_SUPPORT ) */
 
+#if defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_EVP_H ) && ( defined( HAVE_EVP_CRYPTO_AES_CBC ) || defined( HAVE_EVP_CRYPTO_AES_ECB ) ) && !( defined( HAVE_OPENSSL_AES_H ) && ( defined( HAVE_AES_CBC_ENCRYPT ) || defined( HAVE_AES_ECB_ENCRYPT ) ) )
+
+/* Initializes the EVP cipher context for a specific chaining mode, mode and initialization vector
+ * The key is only set when needed, otherwise only the initialization vector is changed
+ * Returns 1 if successful or -1 on error
+ */
+int libcaes_internal_context_initialize_cipher(
+     libcaes_internal_context_t *internal_context,
+     int chaining_mode,
+     int mode,
+     const uint8_t *initialization_vector,
+     libcerror_error_t **error )
+{
+	char error_string[ 256 ];
+
+#if defined( HAVE_EVP_CIPHERINIT_EX2 )
+	OSSL_PARAM parameters[ 2 ];
+#endif
+
+	static char *function     = "libcaes_internal_context_initialize_cipher";
+	unsigned long error_code  = 0;
+	int result                = 0;
+
+#if defined( HAVE_EVP_CIPHERINIT_EX2 )
+	EVP_CIPHER *cipher        = NULL;
+	const char *cipher_string = NULL;
+	unsigned int padding      = 0;
+#else
+	const EVP_CIPHER *cipher  = NULL;
+#endif
+
+	if( internal_context == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid context.",
+		 function );
+
+		return( -1 );
+	}
+	if( ( internal_context->cipher_chaining_mode == chaining_mode )
+	 && ( internal_context->cipher_mode == mode ) )
+	{
+#if defined( HAVE_EVP_CIPHERINIT_EX2 )
+		result = EVP_CipherInit_ex2(
+		          internal_context->evp_cipher_context,
+		          NULL,
+		          NULL,
+		          (unsigned char *) initialization_vector,
+		          mode,
+		          NULL );
+#else
+		result = EVP_CipherInit_ex(
+		          internal_context->evp_cipher_context,
+		          NULL,
+		          NULL,
+		          NULL,
+		          (unsigned char *) initialization_vector,
+		          mode );
+#endif
+		if( result != 1 )
+		{
+			error_code = ERR_get_error();
+
+			ERR_error_string_n(
+			 error_code,
+			 error_string,
+			 256 );
+
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+			 LIBCERROR_RUNTIME_ERROR_SET_FAILED,
+			 "%s: unable to set initialization vector in cipher with error: %s.",
+			 function,
+			 error_string );
+
+			goto on_error;
+		}
+		return( 1 );
+	}
+	internal_context->cipher_chaining_mode = LIBCAES_CHAINING_MODE_NONE;
+
+#if defined( HAVE_EVP_CIPHERINIT_EX2 )
+	if( EVP_CIPHER_CTX_reset(
+	     internal_context->evp_cipher_context ) != 1 )
+	{
+		error_code = ERR_get_error();
+
+		ERR_error_string_n(
+		 error_code,
+		 error_string,
+		 256 );
+
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_INITIALIZE_FAILED,
+		 "%s: unable to reset cipher context with error: %s.",
+		 function,
+		 error_string );
+
+		goto on_error;
+	}
+	if( chaining_mode == LIBCAES_CHAINING_MODE_CBC )
+	{
+		if( internal_context->key_bit_size == 128 )
+		{
+			cipher_string = "AES-128-CBC";
+		}
+		else if( internal_context->key_bit_size == 192 )
+		{
+			cipher_string = "AES-192-CBC";
+		}
+		else if( internal_context->key_bit_size == 256 )
+		{
+			cipher_string = "AES-256-CBC";
+		}
+	}
+	else if( chaining_mode == LIBCAES_CHAINING_MODE_ECB )
+	{
+		if( internal_context->key_bit_size == 128 )
+		{
+			cipher_string = "AES-128-ECB";
+		}
+		else if( internal_context->key_bit_size == 192 )
+		{
+			cipher_string = "AES-192-ECB";
+		}
+		else if( internal_context->key_bit_size == 256 )
+		{
+			cipher_string = "AES-256-ECB";
+		}
+	}
+	cipher = EVP_CIPHER_fetch(
+	          NULL,
+	          cipher_string,
+	          NULL );
+
+	if( cipher == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_VALUE_MISSING,
+		 "%s: missing cipher.",
+		 function );
+
+		goto on_error;
+	}
+	parameters[ 0 ] = OSSL_PARAM_construct_uint(
+	                   OSSL_CIPHER_PARAM_PADDING,
+	                   &padding );
+
+	parameters[ 1 ] = OSSL_PARAM_construct_end();
+
+	if( EVP_CipherInit_ex2(
+	     internal_context->evp_cipher_context,
+	     cipher,
+	     (unsigned char *) internal_context->key,
+	     (unsigned char *) initialization_vector,
+	     mode,
+	     parameters ) != 1 )
+	{
+		error_code = ERR_get_error();
+
+		ERR_error_string_n(
+		 error_code,
+		 error_string,
+		 256 );
+
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_INITIALIZE_FAILED,
+		 "%s: unable to initialize cipher with error: %s.",
+		 function,
+		 error_string );
+
+		goto on_error;
+	}
+	EVP_CIPHER_free(
+	 cipher );
+
+#else
+#if defined( HAVE_EVP_CRYPTO_AES_CBC )
+	if( chaining_mode == LIBCAES_CHAINING_MODE_CBC )
+	{
+		if( internal_context->key_bit_size == 128 )
+		{
+			cipher = EVP_aes_128_cbc();
+		}
+		else if( internal_context->key_bit_size == 192 )
+		{
+			cipher = EVP_aes_192_cbc();
+		}
+		else if( internal_context->key_bit_size == 256 )
+		{
+			cipher = EVP_aes_256_cbc();
+		}
+	}
+#endif
+#if defined( HAVE_EVP_CRYPTO_AES_ECB )
+	if( chaining_mode == LIBCAES_CHAINING_MODE_ECB )
+	{
+		if( internal_context->key_bit_size == 128 )
+		{
+			cipher = EVP_aes_128_ecb();
+		}
+		else if( internal_context->key_bit_size == 192 )
+		{
+			cipher = EVP_aes_192_ecb();
+		}
+		else if( internal_context->key_bit_size == 256 )
+		{
+			cipher = EVP_aes_256_ecb();
+		}
+	}
+#endif
+	if( EVP_CipherInit_ex(
+	     internal_context->evp_cipher_context,
+	     cipher,
+	     NULL,
+	     (unsigned char *) internal_context->key,
+	     (unsigned char *) initialization_vector,
+	     mode ) != 1 )
+	{
+		error_code = ERR_get_error();
+
+		ERR_error_string_n(
+		 error_code,
+		 error_string,
+		 256 );
+
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_INITIALIZE_FAILED,
+		 "%s: unable to initialize cipher with error: %s.",
+		 function,
+		 error_string );
+
+		goto on_error;
+	}
+	if( EVP_CIPHER_CTX_set_padding(
+	     internal_context->evp_cipher_context,
+	     0 ) != 1 )
+	{
+		error_code = ERR_get_error();
+
+		ERR_error_string_n(
+		 error_code,
+		 error_string,
+		 256 );
+
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_SET_FAILED,
+		 "%s: unable to set padding in context with error: %s.",
+		 function,
+		 error_string );
+
+		goto on_error;
+	}
+#endif /* defined( HAVE_EVP_CIPHERINIT_EX2 ) */
+
+	internal_context->cipher_chaining_mode = chaining_mode;
+	internal_context->cipher_mode          = mode;
+
+	return( 1 );
+
+on_error:
+#if defined( HAVE_EVP_CIPHERINIT_EX2 )
+	if( cipher != NULL )
+	{
+		EVP_CIPHER_free(
+		 cipher );
+	}
+#endif
+	internal_context->cipher_chaining_mode = LIBCAES_CHAINING_MODE_NONE;
+
+	return( -1 );
+}
+
+#endif /* defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_EVP_H ) && ( defined( HAVE_EVP_CRYPTO_AES_CBC ) || defined( HAVE_EVP_CRYPTO_AES_ECB ) ) && !( defined( HAVE_OPENSSL_AES_H ) && ( defined( HAVE_AES_CBC_ENCRYPT ) || defined( HAVE_AES_ECB_ENCRYPT ) ) ) */
+
 #if defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_AES_H ) && defined( HAVE_AES_CBC_ENCRYPT )
 
 /* De- or encrypts a block of data using AES-CBC (Cipher Block Chaining) using OpenSSL
@@ -1360,23 +1651,11 @@ int libcaes_crypt_cbc(
 {
 	char error_string[ 256 ];
 
-#if defined( HAVE_EVP_CIPHERINIT_EX2 )
-	OSSL_PARAM parameters[ 2 ];
-#endif
-
 	libcaes_internal_context_t *internal_context = NULL;
 	static char *function                        = "libcaes_crypt_cbc";
 	unsigned long error_code                     = 0;
 	int safe_output_data_size                    = 0;
 	int total_data_size                          = 0;
-
-#if defined( HAVE_EVP_CIPHERINIT_EX2 )
-	EVP_CIPHER *cipher                           = NULL;
-	const char *cipher_string                    = NULL;
-	unsigned int padding                         = 0;
-#else
-	const EVP_CIPHER *cipher                     = NULL;
-#endif
 
 	if( context == NULL )
 	{
@@ -1486,147 +1765,22 @@ int libcaes_crypt_cbc(
 
 		return( -1 );
 	}
-#if defined( HAVE_EVP_CIPHERINIT_EX2 )
-	if( EVP_CIPHER_CTX_reset(
-	     internal_context->evp_cipher_context ) != 1 )
+	if( libcaes_internal_context_initialize_cipher(
+	     internal_context,
+	     LIBCAES_CHAINING_MODE_CBC,
+	     mode,
+	     initialization_vector,
+	     error ) != 1 )
 	{
-		error_code = ERR_get_error();
-
-		ERR_error_string_n(
-		 error_code,
-		 error_string,
-		 256 );
-
 		libcerror_error_set(
 		 error,
 		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
 		 LIBCERROR_RUNTIME_ERROR_INITIALIZE_FAILED,
-		 "%s: unable to reset cipher context with error: %s.",
-		 function,
-		 error_string );
-
-		goto on_error;
-	}
-	if( internal_context->key_bit_size == 128 )
-	{
-		cipher_string = "AES-128-CBC";
-	}
-	else if( internal_context->key_bit_size == 192 )
-	{
-		cipher_string = "AES-192-CBC";
-	}
-	else if( internal_context->key_bit_size == 256 )
-	{
-		cipher_string = "AES-256-CBC";
-	}
-	cipher = EVP_CIPHER_fetch(
-	          NULL,
-	          cipher_string,
-	          NULL );
-
-	if( cipher == NULL )
-	{
-		libcerror_error_set(
-		 error,
-		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
-		 LIBCERROR_RUNTIME_ERROR_VALUE_MISSING,
-		 "%s: missing cipher.",
+		 "%s: unable to initialize cipher.",
 		 function );
 
-		goto on_error;
+		return( -1 );
 	}
-	parameters[ 0 ] = OSSL_PARAM_construct_uint(
-	                   OSSL_CIPHER_PARAM_PADDING,
-	                   &padding );
-
-	parameters[ 1 ] = OSSL_PARAM_construct_end();
-
-	if( EVP_CipherInit_ex2(
-	     internal_context->evp_cipher_context,
-	     cipher,
-	     (unsigned char *) internal_context->key,
-	     (unsigned char *) initialization_vector,
-	     mode,
-	     parameters ) != 1 )
-	{
-		error_code = ERR_get_error();
-
-		ERR_error_string_n(
-		 error_code,
-		 error_string,
-		 256 );
-
-		libcerror_error_set(
-		 error,
-		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
-		 LIBCERROR_RUNTIME_ERROR_INITIALIZE_FAILED,
-		 "%s: unable to initialize cipher with error: %s.",
-		 function,
-		 error_string );
-
-		goto on_error;
-	}
-#else
-	if( internal_context->key_bit_size == 128 )
-	{
-		cipher = EVP_aes_128_cbc();
-	}
-	else if( internal_context->key_bit_size == 192 )
-	{
-		cipher = EVP_aes_192_cbc();
-	}
-	else if( internal_context->key_bit_size == 256 )
-	{
-		cipher = EVP_aes_256_cbc();
-	}
-	if( EVP_CipherInit_ex(
-	     internal_context->evp_cipher_context,
-	     cipher,
-	     NULL,
-	     (unsigned char *) internal_context->key,
-	     (unsigned char *) initialization_vector,
-	     mode ) != 1 )
-	{
-		error_code = ERR_get_error();
-
-		ERR_error_string_n(
-		 error_code,
-		 error_string,
-		 256 );
-
-		libcerror_error_set(
-		 error,
-		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
-		 LIBCERROR_RUNTIME_ERROR_INITIALIZE_FAILED,
-		 "%s: unable to initialize cipher with error: %s.",
-		 function,
-		 error_string );
-
-		goto on_error;
-	}
-	if( EVP_CIPHER_CTX_set_padding(
-	     internal_context->evp_cipher_context,
-	     0 ) != 1 )
-	{
-		error_code = ERR_get_error();
-
-		ERR_error_string_n(
-		 error_code,
-		 error_string,
-		 256 );
-
-		libcerror_error_set(
-		 error,
-		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
-		 LIBCERROR_RUNTIME_ERROR_SET_FAILED,
-		 "%s: unable to set padding in context with error: %s.",
-		 function,
-		 error_string );
-
-		goto on_error;
-	}
-#endif /* defined( HAVE_EVP_CIPHERINIT_EX2 ) */
-
 	if( EVP_CipherUpdate(
 	     internal_context->evp_cipher_context,
 	     (unsigned char *) output_data,
@@ -1680,20 +1834,11 @@ int libcaes_crypt_cbc(
 	}
 	safe_output_data_size += total_data_size;
 
-#if defined( HAVE_EVP_CIPHERINIT_EX2 )
-	EVP_CIPHER_free(
-	 cipher );
-#endif
 	return( 1 );
 
 on_error:
-#if defined( HAVE_EVP_CIPHERINIT_EX2 )
-	if( cipher != NULL )
-	{
-		EVP_CIPHER_free(
-		 cipher );
-	}
-#endif
+	internal_context->cipher_chaining_mode = LIBCAES_CHAINING_MODE_NONE;
+
 	return( -1 );
 }
 
@@ -3018,23 +3163,11 @@ int libcaes_crypt_ecb(
 {
 	char error_string[ 256 ];
 
-#if defined( HAVE_EVP_CIPHERINIT_EX2 )
-	OSSL_PARAM parameters[ 2 ];
-#endif
-
 	libcaes_internal_context_t *internal_context = NULL;
 	static char *function                        = "libcaes_crypt_ecb";
 	unsigned long error_code                     = 0;
 	int safe_output_data_size                    = 0;
 	int total_data_size                          = 0;
-
-#if defined( HAVE_EVP_CIPHERINIT_EX2 )
-	EVP_CIPHER *cipher                           = NULL;
-	const char *cipher_string                    = NULL;
-	unsigned int padding                         = 0;
-#else
-	const EVP_CIPHER *cipher                     = NULL;
-#endif
 
 	if( context == NULL )
 	{
@@ -3120,147 +3253,22 @@ int libcaes_crypt_ecb(
 
 		return( -1 );
 	}
-#if defined( HAVE_EVP_CIPHERINIT_EX2 )
-	if( EVP_CIPHER_CTX_reset(
-	     internal_context->evp_cipher_context ) != 1 )
+	if( libcaes_internal_context_initialize_cipher(
+	     internal_context,
+	     LIBCAES_CHAINING_MODE_ECB,
+	     mode,
+	     NULL,
+	     error ) != 1 )
 	{
-		error_code = ERR_get_error();
-
-		ERR_error_string_n(
-		 error_code,
-		 error_string,
-		 256 );
-
 		libcerror_error_set(
 		 error,
 		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
 		 LIBCERROR_RUNTIME_ERROR_INITIALIZE_FAILED,
-		 "%s: unable to reset cipher context with error: %s.",
-		 function,
-		 error_string );
-
-		goto on_error;
-	}
-	if( internal_context->key_bit_size == 128 )
-	{
-		cipher_string = "AES-128-ECB";
-	}
-	else if( internal_context->key_bit_size == 192 )
-	{
-		cipher_string = "AES-192-ECB";
-	}
-	else if( internal_context->key_bit_size == 256 )
-	{
-		cipher_string = "AES-256-ECB";
-	}
-	cipher = EVP_CIPHER_fetch(
-	          NULL,
-	          cipher_string,
-	          NULL );
-
-	if( cipher == NULL )
-	{
-		libcerror_error_set(
-		 error,
-		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
-		 LIBCERROR_RUNTIME_ERROR_VALUE_MISSING,
-		 "%s: missing cipher.",
+		 "%s: unable to initialize cipher.",
 		 function );
 
-		goto on_error;
+		return( -1 );
 	}
-	parameters[ 0 ] = OSSL_PARAM_construct_uint(
-	                   OSSL_CIPHER_PARAM_PADDING,
-	                   &padding );
-
-	parameters[ 1 ] = OSSL_PARAM_construct_end();
-
-	if( EVP_CipherInit_ex2(
-	     internal_context->evp_cipher_context,
-	     cipher,
-	     (unsigned char *) internal_context->key,
-	     NULL,
-	     mode,
-	     parameters ) != 1 )
-	{
-		error_code = ERR_get_error();
-
-		ERR_error_string_n(
-		 error_code,
-		 error_string,
-		 256 );
-
-		libcerror_error_set(
-		 error,
-		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
-		 LIBCERROR_RUNTIME_ERROR_INITIALIZE_FAILED,
-		 "%s: unable to initialize cipher with error: %s.",
-		 function,
-		 error_string );
-
-		goto on_error;
-	}
-#else
-	if( internal_context->key_bit_size == 128 )
-	{
-		cipher = EVP_aes_128_ecb();
-	}
-	else if( internal_context->key_bit_size == 192 )
-	{
-		cipher = EVP_aes_192_ecb();
-	}
-	else if( internal_context->key_bit_size == 256 )
-	{
-		cipher = EVP_aes_256_ecb();
-	}
-	if( EVP_CipherInit_ex(
-	     internal_context->evp_cipher_context,
-	     cipher,
-	     NULL,
-	     (unsigned char *) internal_context->key,
-	     NULL,
-	     mode ) != 1 )
-	{
-		error_code = ERR_get_error();
-
-		ERR_error_string_n(
-		 error_code,
-		 error_string,
-		 256 );
-
-		libcerror_error_set(
-		 error,
-		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
-		 LIBCERROR_RUNTIME_ERROR_INITIALIZE_FAILED,
-		 "%s: unable to initialize cipher with error: %s.",
-		 function,
-		 error_string );
-
-		goto on_error;
-	}
-	if( EVP_CIPHER_CTX_set_padding(
-	     internal_context->evp_cipher_context,
-	     0 ) != 1 )
-	{
-		error_code = ERR_get_error();
-
-		ERR_error_string_n(
-		 error_code,
-		 error_string,
-		 256 );
-
-		libcerror_error_set(
-		 error,
-		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
-		 LIBCERROR_RUNTIME_ERROR_SET_FAILED,
-		 "%s: unable to set padding in context with error: %s.",
-		 function,
-		 error_string );
-
-		goto on_error;
-	}
-#endif /* defined( HAVE_EVP_CIPHERINIT_EX2 ) */
-
 	if( EVP_CipherUpdate(
 	     internal_context->evp_cipher_context,
 	     (unsigned char *) output_data,
@@ -3314,20 +3322,11 @@ int libcaes_crypt_ecb(
 	}
 	safe_output_data_size += total_data_size;
 
-#if defined( HAVE_EVP_CIPHERINIT_EX2 )
-	EVP_CIPHER_free(
-	 cipher );
-#endif
 	return( 1 );
 
 on_error:
-#if defined( HAVE_EVP_CIPHERINIT_EX2 )
-	if( cipher != NULL )
-	{
-		EVP_CIPHER_free(
-		 cipher );
-	}
-#endif
+	internal_context->cipher_chaining_mode = LIBCAES_CHAINING_MODE_NONE;
+
 	return( -1 );
 }
 
