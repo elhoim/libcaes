@@ -58,6 +58,14 @@ struct libcaes_internal_tweaked_context
 	 */
 	size_t key_bit_size;
 
+	/* Value to indicate the keys are set in the EVP cipher context
+	 */
+	uint8_t cipher_is_set;
+
+	/* The (crypt) mode for which the EVP cipher context was initialized
+	 */
+	int cipher_mode;
+
 #else
 	/* The main de/encryption context
 	 */
@@ -89,6 +97,16 @@ int libcaes_tweaked_context_set_keys(
      const uint8_t *tweak_key,
      size_t tweak_key_bit_size,
      libcerror_error_t **error );
+
+#if defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_EVP_H ) && defined( HAVE_EVP_CRYPTO_AES_XTS )
+
+int libcaes_internal_tweaked_context_initialize_cipher(
+     libcaes_internal_tweaked_context_t *internal_tweaked_context,
+     int mode,
+     const uint8_t *tweak_value,
+     libcerror_error_t **error );
+
+#endif /* defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_EVP_H ) && defined( HAVE_EVP_CRYPTO_AES_XTS ) */
 
 LIBCAES_EXTERN \
 int libcaes_crypt_xts(
