@@ -1335,6 +1335,26 @@ int caes_test_crypt_xts(
 
 #if defined( HAVE_EVP_CIPHERINIT_EX2 )
 
+	/* Set the keys again to make sure the EVP cipher context is initialized on the next call
+	 */
+	result = libcaes_tweaked_context_set_keys(
+	          tweaked_context,
+	          LIBCAES_CRYPT_MODE_DECRYPT,
+	          key,
+	          128,
+	          tweak_key,
+	          128,
+	          &error );
+
+	CAES_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	CAES_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
 	/* Test libcaes_crypt_xts with EVP_CIPHER_CTX_reset failing
 	 */
 	caes_test_EVP_CIPHER_CTX_reset_attempts_before_fail = 0;
@@ -1435,6 +1455,26 @@ int caes_test_crypt_xts(
 		 &error );
 	}
 #else
+
+	/* Set the keys again to make sure the EVP cipher context is initialized on the next call
+	 */
+	result = libcaes_tweaked_context_set_keys(
+	          tweaked_context,
+	          LIBCAES_CRYPT_MODE_DECRYPT,
+	          key,
+	          128,
+	          tweak_key,
+	          128,
+	          &error );
+
+	CAES_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	CAES_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
 
 	/* Test libcaes_crypt_xts with EVP_CipherInit_ex failing
 	 */
@@ -1669,6 +1709,266 @@ on_error:
 	return( 0 );
 }
 
+#if defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_EVP_H ) && defined( HAVE_EVP_CRYPTO_AES_XTS )
+
+/* Tests using the same tweaked context for different keys, modes and tweak values
+ * Returns 1 if successful or 0 if not
+ */
+int caes_test_tweaked_context_reuse(
+     void )
+{
+	uint8_t decrypted_data[ 40 ];
+	uint8_t encrypted_data[ 3 ][ 40 ];
+	uint8_t input_data[ 40 ];
+	uint8_t keys[ 64 ];
+	uint8_t tweak_value[ 16 ];
+
+	libcaes_tweaked_context_t *reused_context  = NULL;
+	libcaes_tweaked_context_t *tweaked_context = NULL;
+	libcerror_error_t *error                   = NULL;
+	size_t key_bit_size                        = 0;
+	int byte_index                             = 0;
+	int iteration                              = 0;
+	int key_index                              = 0;
+	int result                                 = 0;
+
+	/* Initialize test
+	 */
+	for( byte_index = 0;
+	     byte_index < 40;
+	     byte_index++ )
+	{
+		input_data[ byte_index ] = (uint8_t) byte_index;
+	}
+	memory_set(
+	 tweak_value,
+	 0,
+	 16 );
+
+	result = libcaes_tweaked_context_initialize(
+	          &reused_context,
+	          &error );
+
+	CAES_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	CAES_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+	/* Test regular cases
+	 */
+	for( key_index = 0;
+	     key_index < 4;
+	     key_index++ )
+	{
+		for( byte_index = 0;
+		     byte_index < 64;
+		     byte_index++ )
+		{
+			keys[ byte_index ] = (uint8_t) ( ( key_index * 64 ) + byte_index );
+		}
+		key_bit_size = ( key_index < 2 ) ? 128 : 256;
+
+		result = libcaes_tweaked_context_set_keys(
+		          reused_context,
+		          LIBCAES_CRYPT_MODE_ENCRYPT,
+		          keys,
+		          key_bit_size,
+		          &( keys[ 32 ] ),
+		          key_bit_size,
+		          &error );
+
+		CAES_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		CAES_TEST_ASSERT_IS_NULL(
+		 "error",
+		 error );
+
+		for( iteration = 0;
+		     iteration < 3;
+		     iteration++ )
+		{
+			tweak_value[ 0 ] = (uint8_t) iteration;
+
+			result = libcaes_crypt_xts(
+			          reused_context,
+			          LIBCAES_CRYPT_MODE_ENCRYPT,
+			          tweak_value,
+			          16,
+			          input_data,
+			          40,
+			          encrypted_data[ iteration ],
+			          40,
+			          &error );
+
+			CAES_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 1 );
+
+			CAES_TEST_ASSERT_IS_NULL(
+			 "error",
+			 error );
+
+			/* Compare with a context that is used once
+			 */
+			result = libcaes_tweaked_context_initialize(
+			          &tweaked_context,
+			          &error );
+
+			CAES_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 1 );
+
+			CAES_TEST_ASSERT_IS_NULL(
+			 "error",
+			 error );
+
+			result = libcaes_tweaked_context_set_keys(
+			          tweaked_context,
+			          LIBCAES_CRYPT_MODE_ENCRYPT,
+			          keys,
+			          key_bit_size,
+			          &( keys[ 32 ] ),
+			          key_bit_size,
+			          &error );
+
+			CAES_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 1 );
+
+			CAES_TEST_ASSERT_IS_NULL(
+			 "error",
+			 error );
+
+			result = libcaes_crypt_xts(
+			          tweaked_context,
+			          LIBCAES_CRYPT_MODE_ENCRYPT,
+			          tweak_value,
+			          16,
+			          input_data,
+			          40,
+			          decrypted_data,
+			          40,
+			          &error );
+
+			CAES_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 1 );
+
+			CAES_TEST_ASSERT_IS_NULL(
+			 "error",
+			 error );
+
+			result = memory_compare(
+			          encrypted_data[ iteration ],
+			          decrypted_data,
+			          40 );
+
+			CAES_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 0 );
+
+			result = libcaes_tweaked_context_free(
+			          &tweaked_context,
+			          &error );
+
+			CAES_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 1 );
+
+			CAES_TEST_ASSERT_IS_NULL(
+			 "error",
+			 error );
+		}
+		for( iteration = 0;
+		     iteration < 3;
+		     iteration++ )
+		{
+			tweak_value[ 0 ] = (uint8_t) iteration;
+
+			result = libcaes_crypt_xts(
+			          reused_context,
+			          LIBCAES_CRYPT_MODE_DECRYPT,
+			          tweak_value,
+			          16,
+			          encrypted_data[ iteration ],
+			          40,
+			          decrypted_data,
+			          40,
+			          &error );
+
+			CAES_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 1 );
+
+			CAES_TEST_ASSERT_IS_NULL(
+			 "error",
+			 error );
+
+			result = memory_compare(
+			          decrypted_data,
+			          input_data,
+			          40 );
+
+			CAES_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 0 );
+		}
+	}
+	/* Clean up
+	 */
+	result = libcaes_tweaked_context_free(
+	          &reused_context,
+	          &error );
+
+	CAES_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	CAES_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( tweaked_context != NULL )
+	{
+		libcaes_tweaked_context_free(
+		 &tweaked_context,
+		 NULL );
+	}
+	if( reused_context != NULL )
+	{
+		libcaes_tweaked_context_free(
+		 &reused_context,
+		 NULL );
+	}
+	return( 0 );
+}
+
+#endif /* defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_EVP_H ) && defined( HAVE_EVP_CRYPTO_AES_XTS ) */
+
 /* The main program
  */
 #if defined( HAVE_WIDE_SYSTEM_CHARACTER )
@@ -1699,6 +1999,14 @@ int main(
 	CAES_TEST_RUN(
 	 "libcaes_crypt_xts",
 	 caes_test_crypt_xts );
+
+#if defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_EVP_H ) && defined( HAVE_EVP_CRYPTO_AES_XTS )
+
+	CAES_TEST_RUN(
+	 "libcaes_tweaked_context_reuse",
+	 caes_test_tweaked_context_reuse );
+
+#endif /* defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_EVP_H ) && defined( HAVE_EVP_CRYPTO_AES_XTS ) */
 
 	return( EXIT_SUCCESS );
 

@@ -6669,6 +6669,24 @@ int caes_test_crypt_cbc(
 
 #if defined( HAVE_EVP_CIPHERINIT_EX2 )
 
+	/* Set the key again to make sure the EVP cipher context is initialized on the next call
+	 */
+	result = libcaes_context_set_key(
+	          context,
+	          caes_context_aes_cbc_test_vectors[ 1 ].mode,
+	          caes_context_aes_cbc_test_vectors[ 1 ].key,
+	          caes_context_aes_cbc_test_vectors[ 1 ].key_bit_size,
+	          &error );
+
+	CAES_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	CAES_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
 	/* Test libcaes_crypt_cbc with EVP_CIPHER_CTX_reset failing
 	 */
 	caes_test_EVP_CIPHER_CTX_reset_attempts_before_fail = 0;
@@ -6769,6 +6787,24 @@ int caes_test_crypt_cbc(
 		 &error );
 	}
 #else
+
+	/* Set the key again to make sure the EVP cipher context is initialized on the next call
+	 */
+	result = libcaes_context_set_key(
+	          context,
+	          caes_context_aes_cbc_test_vectors[ 1 ].mode,
+	          caes_context_aes_cbc_test_vectors[ 1 ].key,
+	          caes_context_aes_cbc_test_vectors[ 1 ].key_bit_size,
+	          &error );
+
+	CAES_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	CAES_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
 
 	/* Test libcaes_crypt_cbc with EVP_CipherInit_ex failing
 	 */
@@ -9282,6 +9318,24 @@ int caes_test_crypt_ecb(
 
 #if defined( HAVE_EVP_CIPHERINIT_EX2 )
 
+	/* Set the key again to make sure the EVP cipher context is initialized on the next call
+	 */
+	result = libcaes_context_set_key(
+	          context,
+	          caes_context_aes_ecb_test_vectors[ 1 ].mode,
+	          caes_context_aes_ecb_test_vectors[ 1 ].key,
+	          caes_context_aes_ecb_test_vectors[ 1 ].key_bit_size,
+	          &error );
+
+	CAES_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	CAES_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
 	/* Test libcaes_crypt_ecb with EVP_CIPHER_CTX_reset failing
 	 */
 	caes_test_EVP_CIPHER_CTX_reset_attempts_before_fail = 0;
@@ -9376,6 +9430,24 @@ int caes_test_crypt_ecb(
 		 &error );
 	}
 #else
+
+	/* Set the key again to make sure the EVP cipher context is initialized on the next call
+	 */
+	result = libcaes_context_set_key(
+	          context,
+	          caes_context_aes_ecb_test_vectors[ 1 ].mode,
+	          caes_context_aes_ecb_test_vectors[ 1 ].key,
+	          caes_context_aes_ecb_test_vectors[ 1 ].key_bit_size,
+	          &error );
+
+	CAES_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	CAES_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
 
 	/* Test libcaes_crypt_ecb with EVP_CipherInit_ex failing
 	 */
@@ -9611,6 +9683,161 @@ on_error:
 	return( 0 );
 }
 
+#if defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_EVP_H ) && defined( HAVE_EVP_CRYPTO_AES_CBC ) && defined( HAVE_EVP_CRYPTO_AES_ECB ) && !( defined( HAVE_OPENSSL_AES_H ) && ( defined( HAVE_AES_CBC_ENCRYPT ) || defined( HAVE_AES_ECB_ENCRYPT ) ) )
+
+/* Tests using the same context for different keys, modes and chaining modes
+ * Returns 1 if successful or 0 if not
+ */
+int caes_test_context_reuse(
+     void )
+{
+	uint8_t data[ 16 ];
+	uint8_t output_data[ 16 ];
+
+	caes_test_context_test_vector_t *test_vector = NULL;
+	libcaes_context_t *context                   = NULL;
+	libcerror_error_t *error                     = NULL;
+	int byte_index                               = 0;
+	int iteration                                = 0;
+	int result                                   = 0;
+	int test_number                              = 0;
+
+	/* Initialize test
+	 */
+	result = libcaes_context_initialize(
+	          &context,
+	          &error );
+
+	CAES_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	CAES_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+	/* Test regular cases
+	 */
+	for( test_number = 0;
+	     test_number < 24;
+	     test_number++ )
+	{
+		test_vector = &( caes_context_aes_cbc_test_vectors[ test_number ] );
+
+		if( test_vector->mode != LIBCAES_CRYPT_MODE_ENCRYPT )
+		{
+			continue;
+		}
+		result = libcaes_context_set_key(
+		          context,
+		          LIBCAES_CRYPT_MODE_ENCRYPT,
+		          test_vector->key,
+		          test_vector->key_bit_size,
+		          &error );
+
+		CAES_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		CAES_TEST_ASSERT_IS_NULL(
+		 "error",
+		 error );
+
+		/* AES-ECB of the data combined with the initialization vector matches AES-CBC of the first block
+		 */
+		for( byte_index = 0;
+		     byte_index < 16;
+		     byte_index++ )
+		{
+			data[ byte_index ] = test_vector->input_data[ byte_index ] ^ test_vector->initialization_vector[ byte_index ];
+		}
+		/* Every function is called twice to test with and without a change of the mode
+		 */
+		for( iteration = 0;
+		     iteration < 8;
+		     iteration++ )
+		{
+			if( iteration < 4 )
+			{
+				result = libcaes_crypt_cbc(
+				          context,
+				          ( iteration < 2 ) ? LIBCAES_CRYPT_MODE_ENCRYPT : LIBCAES_CRYPT_MODE_DECRYPT,
+				          test_vector->initialization_vector,
+				          16,
+				          ( iteration < 2 ) ? test_vector->input_data : test_vector->output_data,
+				          16,
+				          output_data,
+				          16,
+				          &error );
+			}
+			else
+			{
+				result = libcaes_crypt_ecb(
+				          context,
+				          ( iteration < 6 ) ? LIBCAES_CRYPT_MODE_ENCRYPT : LIBCAES_CRYPT_MODE_DECRYPT,
+				          ( iteration < 6 ) ? data : test_vector->output_data,
+				          16,
+				          output_data,
+				          16,
+				          &error );
+			}
+
+			CAES_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 1 );
+
+			CAES_TEST_ASSERT_IS_NULL(
+			 "error",
+			 error );
+
+			result = memory_compare(
+			          output_data,
+			          ( ( ( iteration % 4 ) < 2 ) ? test_vector->output_data : ( iteration < 4 ) ? test_vector->input_data : data ),
+			          16 );
+
+			CAES_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 0 );
+		}
+	}
+	/* Clean up
+	 */
+	result = libcaes_context_free(
+	          &context,
+	          &error );
+
+	CAES_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	CAES_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( context != NULL )
+	{
+		libcaes_context_free(
+		 &context,
+		 NULL );
+	}
+	return( 0 );
+}
+
+#endif /* defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_EVP_H ) && defined( HAVE_EVP_CRYPTO_AES_CBC ) && defined( HAVE_EVP_CRYPTO_AES_ECB ) && !( defined( HAVE_OPENSSL_AES_H ) && ( defined( HAVE_AES_CBC_ENCRYPT ) || defined( HAVE_AES_ECB_ENCRYPT ) ) ) */
+
 /* The main program
  */
 #if defined( HAVE_WIDE_SYSTEM_CHARACTER )
@@ -9685,6 +9912,14 @@ int main(
 	CAES_TEST_RUN(
 	 "libcaes_crypt_ecb",
 	 caes_test_crypt_ecb );
+
+#if defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_EVP_H ) && defined( HAVE_EVP_CRYPTO_AES_CBC ) && defined( HAVE_EVP_CRYPTO_AES_ECB ) && !( defined( HAVE_OPENSSL_AES_H ) && ( defined( HAVE_AES_CBC_ENCRYPT ) || defined( HAVE_AES_ECB_ENCRYPT ) ) )
+
+	CAES_TEST_RUN(
+	 "libcaes_context_reuse",
+	 caes_test_context_reuse );
+
+#endif /* defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_EVP_H ) && defined( HAVE_EVP_CRYPTO_AES_CBC ) && defined( HAVE_EVP_CRYPTO_AES_ECB ) && !( defined( HAVE_OPENSSL_AES_H ) && ( defined( HAVE_AES_CBC_ENCRYPT ) || defined( HAVE_AES_ECB_ENCRYPT ) ) ) */
 
 	return( EXIT_SUCCESS );
 

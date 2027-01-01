@@ -66,6 +66,14 @@ struct libcaes_internal_context
 	 */
 	size_t key_bit_size;
 
+	/* The chaining mode for which the EVP cipher context was initialized
+	 */
+	int cipher_chaining_mode;
+
+	/* The (crypt) mode for which the EVP cipher context was initialized
+	 */
+	int cipher_mode;
+
 #else
 	/* The number of round keys
 	 */
@@ -118,6 +126,17 @@ int libcaes_internal_context_set_encryption_key(
      libcerror_error_t **error );
 
 #endif /* !defined( LIBCAES_HAVE_AES_SUPPORT ) */
+
+#if defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_EVP_H ) && ( defined( HAVE_EVP_CRYPTO_AES_CBC ) || defined( HAVE_EVP_CRYPTO_AES_ECB ) ) && !( defined( HAVE_OPENSSL_AES_H ) && ( defined( HAVE_AES_CBC_ENCRYPT ) || defined( HAVE_AES_ECB_ENCRYPT ) ) )
+
+int libcaes_internal_context_initialize_cipher(
+     libcaes_internal_context_t *internal_context,
+     int chaining_mode,
+     int mode,
+     const uint8_t *initialization_vector,
+     libcerror_error_t **error );
+
+#endif /* defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_EVP_H ) && ( defined( HAVE_EVP_CRYPTO_AES_CBC ) || defined( HAVE_EVP_CRYPTO_AES_ECB ) ) && !( defined( HAVE_OPENSSL_AES_H ) && ( defined( HAVE_AES_CBC_ENCRYPT ) || defined( HAVE_AES_ECB_ENCRYPT ) ) ) */
 
 LIBCAES_EXTERN \
 int libcaes_crypt_cbc(

@@ -385,6 +385,8 @@ int libcaes_tweaked_context_set_keys(
 	}
 	key_byte_size = key_bit_size / 8;
 
+	internal_tweaked_context->cipher_is_set = 0;
+
 	if( memory_copy(
 	     internal_tweaked_context->key,
 	     key,
@@ -455,6 +457,242 @@ int libcaes_tweaked_context_set_keys(
 
 #if defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_EVP_H ) && defined( HAVE_EVP_CRYPTO_AES_XTS )
 
+/* Initializes the EVP cipher context for a specific mode and tweak value
+ * The keys are only set when needed, otherwise only the tweak value is changed
+ * Returns 1 if successful or -1 on error
+ */
+int libcaes_internal_tweaked_context_initialize_cipher(
+     libcaes_internal_tweaked_context_t *internal_tweaked_context,
+     int mode,
+     const uint8_t *tweak_value,
+     libcerror_error_t **error )
+{
+	char error_string[ 256 ];
+
+#if defined( HAVE_EVP_CIPHERINIT_EX2 )
+	OSSL_PARAM parameters[ 2 ];
+#endif
+
+	static char *function     = "libcaes_internal_tweaked_context_initialize_cipher";
+	unsigned long error_code  = 0;
+	int result                = 0;
+
+#if defined( HAVE_EVP_CIPHERINIT_EX2 )
+	EVP_CIPHER *cipher        = NULL;
+	const char *cipher_string = NULL;
+	unsigned int padding      = 0;
+#else
+	const EVP_CIPHER *cipher  = NULL;
+#endif
+
+	if( internal_tweaked_context == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid tweaked context.",
+		 function );
+
+		return( -1 );
+	}
+	if( ( internal_tweaked_context->cipher_is_set != 0 )
+	 && ( internal_tweaked_context->cipher_mode == mode ) )
+	{
+#if defined( HAVE_EVP_CIPHERINIT_EX2 )
+		result = EVP_CipherInit_ex2(
+		          internal_tweaked_context->evp_cipher_context,
+		          NULL,
+		          NULL,
+		          (unsigned char *) tweak_value,
+		          mode,
+		          NULL );
+#else
+		result = EVP_CipherInit_ex(
+		          internal_tweaked_context->evp_cipher_context,
+		          NULL,
+		          NULL,
+		          NULL,
+		          (unsigned char *) tweak_value,
+		          mode );
+#endif
+		if( result != 1 )
+		{
+			error_code = ERR_get_error();
+
+			ERR_error_string_n(
+			 error_code,
+			 error_string,
+			 256 );
+
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+			 LIBCERROR_RUNTIME_ERROR_SET_FAILED,
+			 "%s: unable to set tweak value in cipher with error: %s.",
+			 function,
+			 error_string );
+
+			goto on_error;
+		}
+		return( 1 );
+	}
+	internal_tweaked_context->cipher_is_set = 0;
+
+#if defined( HAVE_EVP_CIPHERINIT_EX2 )
+	if( EVP_CIPHER_CTX_reset(
+	     internal_tweaked_context->evp_cipher_context ) != 1 )
+	{
+		error_code = ERR_get_error();
+
+		ERR_error_string_n(
+		 error_code,
+		 error_string,
+		 256 );
+
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_INITIALIZE_FAILED,
+		 "%s: unable to reset cipher context with error: %s.",
+		 function,
+		 error_string );
+
+		goto on_error;
+	}
+	if( internal_tweaked_context->key_bit_size == 128 )
+	{
+		cipher_string = "AES-128-XTS";
+	}
+	else if( internal_tweaked_context->key_bit_size == 256 )
+	{
+		cipher_string = "AES-256-XTS";
+	}
+	cipher = EVP_CIPHER_fetch(
+	          NULL,
+	          cipher_string,
+	          NULL );
+
+	if( cipher == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_VALUE_MISSING,
+		 "%s: missing cipher.",
+		 function );
+
+		goto on_error;
+	}
+	parameters[ 0 ] = OSSL_PARAM_construct_uint(
+	                   OSSL_CIPHER_PARAM_PADDING,
+	                   &padding );
+
+	parameters[ 1 ] = OSSL_PARAM_construct_end();
+
+	if( EVP_CipherInit_ex2(
+	     internal_tweaked_context->evp_cipher_context,
+	     cipher,
+	     (unsigned char *) internal_tweaked_context->key,
+	     (unsigned char *) tweak_value,
+	     mode,
+	     parameters ) != 1 )
+	{
+		error_code = ERR_get_error();
+
+		ERR_error_string_n(
+		 error_code,
+		 error_string,
+		 256 );
+
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_INITIALIZE_FAILED,
+		 "%s: unable to initialize cipher with error: %s.",
+		 function,
+		 error_string );
+
+		goto on_error;
+	}
+	EVP_CIPHER_free(
+	 cipher );
+
+#else
+	if( internal_tweaked_context->key_bit_size == 128 )
+	{
+		cipher = EVP_aes_128_xts();
+	}
+	else if( internal_tweaked_context->key_bit_size == 256 )
+	{
+		cipher = EVP_aes_256_xts();
+	}
+	if( EVP_CipherInit_ex(
+	     internal_tweaked_context->evp_cipher_context,
+	     cipher,
+	     NULL,
+	     (unsigned char *) internal_tweaked_context->key,
+	     (unsigned char *) tweak_value,
+	     mode ) != 1 )
+	{
+		error_code = ERR_get_error();
+
+		ERR_error_string_n(
+		 error_code,
+		 error_string,
+		 256 );
+
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_INITIALIZE_FAILED,
+		 "%s: unable to initialize cipher with error: %s.",
+		 function,
+		 error_string );
+
+		goto on_error;
+	}
+	if( EVP_CIPHER_CTX_set_padding(
+	     internal_tweaked_context->evp_cipher_context,
+	     1 ) != 1 )
+	{
+		error_code = ERR_get_error();
+
+		ERR_error_string_n(
+		 error_code,
+		 error_string,
+		 256 );
+
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_SET_FAILED,
+		 "%s: unable to set padding in context with error: %s.",
+		 function,
+		 error_string );
+
+		goto on_error;
+	}
+#endif /* defined( HAVE_EVP_CIPHERINIT_EX2 ) */
+
+	internal_tweaked_context->cipher_is_set = 1;
+	internal_tweaked_context->cipher_mode   = mode;
+
+	return( 1 );
+
+on_error:
+#if defined( HAVE_EVP_CIPHERINIT_EX2 )
+	if( cipher != NULL )
+	{
+		EVP_CIPHER_free(
+		 cipher );
+	}
+#endif
+	internal_tweaked_context->cipher_is_set = 0;
+
+	return( -1 );
+}
+
 /* De- or encrypts a block of data using AES-XTS (XEX-based tweaked-codebook mode with ciphertext stealing) using OpenSSL EVP
  * The size must be a multitude of the AES block size (16 byte)
  * Returns 1 if successful or -1 on error
@@ -473,22 +711,10 @@ int libcaes_crypt_xts(
 	uint8_t block_data[ EVP_MAX_BLOCK_LENGTH ];
 	char error_string[ 256 ];
 
-#if defined( HAVE_EVP_CIPHERINIT_EX2 )
-	OSSL_PARAM parameters[ 2 ];
-#endif
-
 	libcaes_internal_tweaked_context_t *internal_tweaked_context = NULL;
 	static char *function                                        = "libcaes_crypt_xts";
 	unsigned long error_code                                     = 0;
 	int safe_output_data_size                                    = 0;
-
-#if defined( HAVE_EVP_CIPHERINIT_EX2 )
-	EVP_CIPHER *cipher                                           = NULL;
-	const char *cipher_string                                    = NULL;
-	unsigned int padding                                         = 0;
-#else
-	const EVP_CIPHER *cipher                                     = NULL;
-#endif
 
 	if( tweaked_context == NULL )
 	{
@@ -617,139 +843,21 @@ int libcaes_crypt_xts(
 
 		goto on_error;
 	}
-#if defined( HAVE_EVP_CIPHERINIT_EX2 )
-	if( EVP_CIPHER_CTX_reset(
-	     internal_tweaked_context->evp_cipher_context ) != 1 )
+	if( libcaes_internal_tweaked_context_initialize_cipher(
+	     internal_tweaked_context,
+	     mode,
+	     tweak_value,
+	     error ) != 1 )
 	{
-		error_code = ERR_get_error();
-
-		ERR_error_string_n(
-		 error_code,
-		 error_string,
-		 256 );
-
 		libcerror_error_set(
 		 error,
 		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
 		 LIBCERROR_RUNTIME_ERROR_INITIALIZE_FAILED,
-		 "%s: unable to reset cipher context with error: %s.",
-		 function,
-		 error_string );
-
-		goto on_error;
-	}
-	if( internal_tweaked_context->key_bit_size == 128 )
-	{
-		cipher_string = "AES-128-XTS";
-	}
-	else if( internal_tweaked_context->key_bit_size == 256 )
-	{
-		cipher_string = "AES-256-XTS";
-	}
-	cipher = EVP_CIPHER_fetch(
-	          NULL,
-	          cipher_string,
-	          NULL );
-
-	if( cipher == NULL )
-	{
-		libcerror_error_set(
-		 error,
-		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
-		 LIBCERROR_RUNTIME_ERROR_VALUE_MISSING,
-		 "%s: missing cipher.",
+		 "%s: unable to initialize cipher.",
 		 function );
 
 		goto on_error;
 	}
-	parameters[ 0 ] = OSSL_PARAM_construct_uint(
-	                   OSSL_CIPHER_PARAM_PADDING,
-	                   &padding );
-
-	parameters[ 1 ] = OSSL_PARAM_construct_end();
-
-	if( EVP_CipherInit_ex2(
-	     internal_tweaked_context->evp_cipher_context,
-	     cipher,
-	     (unsigned char *) internal_tweaked_context->key,
-	     (unsigned char *) tweak_value,
-	     mode,
-	     parameters ) != 1 )
-	{
-		error_code = ERR_get_error();
-
-		ERR_error_string_n(
-		 error_code,
-		 error_string,
-		 256 );
-
-		libcerror_error_set(
-		 error,
-		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
-		 LIBCERROR_RUNTIME_ERROR_INITIALIZE_FAILED,
-		 "%s: unable to initialize cipher with error: %s.",
-		 function,
-		 error_string );
-
-		goto on_error;
-	}
-#else
-	if( internal_tweaked_context->key_bit_size == 128 )
-	{
-		cipher = EVP_aes_128_xts();
-	}
-	else if( internal_tweaked_context->key_bit_size == 256 )
-	{
-		cipher = EVP_aes_256_xts();
-	}
-	if( EVP_CipherInit_ex(
-	     internal_tweaked_context->evp_cipher_context,
-	     cipher,
-	     NULL,
-	     (unsigned char *) internal_tweaked_context->key,
-	     (unsigned char *) tweak_value,
-	     mode ) != 1 )
-	{
-		error_code = ERR_get_error();
-
-		ERR_error_string_n(
-		 error_code,
-		 error_string,
-		 256 );
-
-		libcerror_error_set(
-		 error,
-		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
-		 LIBCERROR_RUNTIME_ERROR_INITIALIZE_FAILED,
-		 "%s: unable to initialize cipher with error: %s.",
-		 function,
-		 error_string );
-
-		goto on_error;
-	}
-	if( EVP_CIPHER_CTX_set_padding(
-	     internal_tweaked_context->evp_cipher_context,
-	     1 ) != 1 )
-	{
-		error_code = ERR_get_error();
-
-		ERR_error_string_n(
-		 error_code,
-		 error_string,
-		 256 );
-
-		libcerror_error_set(
-		 error,
-		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
-		 LIBCERROR_RUNTIME_ERROR_SET_FAILED,
-		 "%s: unable to set padding in context with error: %s.",
-		 function,
-		 error_string );
-
-		goto on_error;
-	}
-#endif /* defined( HAVE_EVP_CIPHERINIT_EX2 ) */
-
 	if( EVP_CipherUpdate(
 	     internal_tweaked_context->evp_cipher_context,
 	     (unsigned char *) output_data,
@@ -781,20 +889,11 @@ int libcaes_crypt_xts(
 	 (unsigned char *) block_data,
 	 &safe_output_data_size );
 
-#if defined( HAVE_EVP_CIPHERINIT_EX2 )
-	EVP_CIPHER_free(
-	 cipher );
-#endif
 	return( 1 );
 
 on_error:
-#if defined( HAVE_EVP_CIPHERINIT_EX2 )
-	if( cipher != NULL )
-	{
-		EVP_CIPHER_free(
-		 cipher );
-	}
-#endif
+	internal_tweaked_context->cipher_is_set = 0;
+
 	return( -1 );
 }
 
