@@ -5252,6 +5252,162 @@ caes_test_context_test_vector_t caes_context_aes_ecb_test_vectors[ 798 ] = {
 	  { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff }, 16 },
 };
 
+#if !defined( LIBCAES_HAVE_AES_SUPPORT ) && defined( HAVE_CAES_TEST_MEMORY )
+
+/* Tests the libcaes_context_initialize function with initializing the tables failing
+ * Note that the tables are only initialized once, therefore this test needs to run
+ * before any other context is created
+ * Returns 1 if successful or 0 if not
+ */
+int caes_test_context_initialize_tables_failing(
+     void )
+{
+	uint8_t output_data[ 16 ];
+
+	libcaes_context_t *context = NULL;
+	libcerror_error_t *error   = NULL;
+	int result                 = 0;
+
+	/* Test libcaes_context_initialize with memset failing
+	 * 1 memset of context
+	 * 2 memset of logs_table in libcaes_initialize_tables
+	 */
+	caes_test_memset_attempts_before_fail = 1;
+
+	result = libcaes_context_initialize(
+	          &context,
+	          &error );
+
+	if( caes_test_memset_attempts_before_fail != -1 )
+	{
+		caes_test_memset_attempts_before_fail = -1;
+
+		if( context != NULL )
+		{
+			libcaes_context_free(
+			 &context,
+			 NULL );
+		}
+	}
+	else
+	{
+		CAES_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		CAES_TEST_ASSERT_IS_NULL(
+		 "context",
+		 context );
+
+		CAES_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+	/* Test if the tables are initialized by the next context
+	 */
+	result = libcaes_context_initialize(
+	          &context,
+	          &error );
+
+	CAES_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	CAES_TEST_ASSERT_IS_NOT_NULL(
+	 "context",
+	 context );
+
+	CAES_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+	result = libcaes_context_set_key(
+	          context,
+	          caes_context_aes_ecb_test_vectors[ 0 ].mode,
+	          caes_context_aes_ecb_test_vectors[ 0 ].key,
+	          caes_context_aes_ecb_test_vectors[ 0 ].key_bit_size,
+	          &error );
+
+	CAES_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	CAES_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+	result = libcaes_crypt_ecb(
+	          context,
+	          caes_context_aes_ecb_test_vectors[ 0 ].mode,
+	          caes_context_aes_ecb_test_vectors[ 0 ].input_data,
+	          caes_context_aes_ecb_test_vectors[ 0 ].input_data_size,
+	          output_data,
+	          caes_context_aes_ecb_test_vectors[ 0 ].output_data_size,
+	          &error );
+
+	CAES_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	CAES_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+	result = memory_compare(
+	          output_data,
+	          caes_context_aes_ecb_test_vectors[ 0 ].output_data,
+	          caes_context_aes_ecb_test_vectors[ 0 ].output_data_size );
+
+	CAES_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	/* Clean up
+	 */
+	result = libcaes_context_free(
+	          &context,
+	          &error );
+
+	CAES_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	CAES_TEST_ASSERT_IS_NULL(
+	 "context",
+	 context );
+
+	CAES_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( context != NULL )
+	{
+		libcaes_context_free(
+		 &context,
+		 NULL );
+	}
+	return( 0 );
+}
+
+#endif /* !defined( LIBCAES_HAVE_AES_SUPPORT ) && defined( HAVE_CAES_TEST_MEMORY ) */
+
 /* Tests the libcaes_context_initialize function
  * Returns 1 if successful or 0 if not
  */
@@ -7183,6 +7339,10 @@ int caes_test_crypt_ccm(
 
 #if defined( OPTIMIZATION_DISABLED )
 	int number_of_memcpy_fail_tests = 2;
+
+#if defined( LIBCAES_HAVE_AES_SUPPORT )
+	int number_of_memset_calls      = 0;
+#endif
 #endif
 #endif /* defined( HAVE_CAES_TEST_MEMORY ) */
 
@@ -7650,6 +7810,74 @@ int caes_test_crypt_ccm(
 #endif /* defined( OPTIMIZATION_DISABLED ) */
 #endif /* defined( HAVE_CAES_TEST_MEMORY ) */
 
+#if defined( HAVE_CAES_TEST_MEMORY ) && defined( OPTIMIZATION_DISABLED ) && defined( LIBCAES_HAVE_AES_SUPPORT )
+
+	/* Determine the number of memset calls of libcaes_crypt_ccm, which includes those of
+	 * the crypto library. The fallback is tested with fixed numbers above
+	 */
+	caes_test_memset_attempts_before_fail = INT_MAX;
+
+	result = libcaes_crypt_ccm(
+	          context,
+	          LIBCAES_CRYPT_MODE_DECRYPT,
+	          nonce,
+	          8,
+	          input_data,
+	          16,
+	          output_data,
+	          16,
+	          &error );
+
+	number_of_memset_calls = INT_MAX - caes_test_memset_attempts_before_fail;
+
+	caes_test_memset_attempts_before_fail = -1;
+
+	CAES_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	CAES_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+	/* The last 2 memset calls are those of block_data and internal_initialization_vector
+	 */
+	for( test_number = 1;
+	     test_number <= 2;
+	     test_number++ )
+	{
+		/* Test libcaes_crypt_ccm with memset failing
+		 */
+		caes_test_memset_attempts_before_fail = number_of_memset_calls - test_number;
+
+		result = libcaes_crypt_ccm(
+		          context,
+		          LIBCAES_CRYPT_MODE_DECRYPT,
+		          nonce,
+		          8,
+		          input_data,
+		          16,
+		          output_data,
+		          16,
+		          &error );
+
+		caes_test_memset_attempts_before_fail = -1;
+
+		CAES_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		CAES_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+#endif /* defined( HAVE_CAES_TEST_MEMORY ) && defined( OPTIMIZATION_DISABLED ) && defined( LIBCAES_HAVE_AES_SUPPORT ) */
+
 	/* Clean up
 	 */
 	result = libcaes_context_free(
@@ -7853,6 +8081,10 @@ int caes_test_crypt_ccm_ctr_only(
 
 #if defined( OPTIMIZATION_DISABLED )
 	int number_of_memcpy_fail_tests = 2;
+
+#if defined( LIBCAES_HAVE_AES_SUPPORT )
+	int number_of_memset_calls      = 0;
+#endif
 #endif
 #endif /* defined( HAVE_CAES_TEST_MEMORY ) */
 
@@ -8443,6 +8675,74 @@ int caes_test_crypt_ccm_ctr_only(
 #endif /* defined( OPTIMIZATION_DISABLED ) */
 #endif /* defined( HAVE_CAES_TEST_MEMORY ) */
 
+#if defined( HAVE_CAES_TEST_MEMORY ) && defined( OPTIMIZATION_DISABLED ) && defined( LIBCAES_HAVE_AES_SUPPORT )
+
+	/* Determine the number of memset calls of libcaes_crypt_ccm_ctr_only, which includes those of
+	 * the crypto library. The fallback is tested with fixed numbers above
+	 */
+	caes_test_memset_attempts_before_fail = INT_MAX;
+
+	result = libcaes_crypt_ccm_ctr_only(
+	          context,
+	          LIBCAES_CRYPT_MODE_DECRYPT,
+	          nonce,
+	          8,
+	          input_data,
+	          16,
+	          output_data,
+	          16,
+	          &error );
+
+	number_of_memset_calls = INT_MAX - caes_test_memset_attempts_before_fail;
+
+	caes_test_memset_attempts_before_fail = -1;
+
+	CAES_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	CAES_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+	/* The last 2 memset calls are those of block_data and internal_initialization_vector
+	 */
+	for( test_number = 1;
+	     test_number <= 2;
+	     test_number++ )
+	{
+		/* Test libcaes_crypt_ccm_ctr_only with memset failing
+		 */
+		caes_test_memset_attempts_before_fail = number_of_memset_calls - test_number;
+
+		result = libcaes_crypt_ccm_ctr_only(
+		          context,
+		          LIBCAES_CRYPT_MODE_DECRYPT,
+		          nonce,
+		          8,
+		          input_data,
+		          16,
+		          output_data,
+		          16,
+		          &error );
+
+		caes_test_memset_attempts_before_fail = -1;
+
+		CAES_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		CAES_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+#endif /* defined( HAVE_CAES_TEST_MEMORY ) && defined( OPTIMIZATION_DISABLED ) && defined( LIBCAES_HAVE_AES_SUPPORT ) */
+
 	/* Clean up
 	 */
 	result = libcaes_context_free(
@@ -8491,6 +8791,10 @@ int caes_test_crypt_cfb(
 	libcerror_error_t *error   = NULL;
 	int result                 = 0;
 	int test_number            = 0;
+
+#if defined( HAVE_CAES_TEST_MEMORY ) && defined( OPTIMIZATION_DISABLED ) && defined( LIBCAES_HAVE_AES_SUPPORT )
+	int number_of_memset_calls = 0;
+#endif
 
 	/* Initialize test
 	 */
@@ -8925,6 +9229,68 @@ int caes_test_crypt_cfb(
 		}
 	}
 #endif /* defined( HAVE_CAES_TEST_MEMORY ) && !defined( LIBCAES_HAVE_AES_SUPPORT ) */
+
+#if defined( HAVE_CAES_TEST_MEMORY ) && defined( OPTIMIZATION_DISABLED ) && defined( LIBCAES_HAVE_AES_SUPPORT )
+
+	/* Determine the number of memset calls of libcaes_crypt_cfb, which includes those of
+	 * the crypto library. The fallback is tested with fixed numbers above
+	 */
+	caes_test_memset_attempts_before_fail = INT_MAX;
+
+	result = libcaes_crypt_cfb(
+	          context,
+	          caes_context_aes_cfb_test_vectors[ 1 ].mode,
+	          caes_context_aes_cfb_test_vectors[ 1 ].initialization_vector,
+	          caes_context_aes_cfb_test_vectors[ 1 ].initialization_vector_size,
+	          caes_context_aes_cfb_test_vectors[ 1 ].input_data,
+	          caes_context_aes_cfb_test_vectors[ 1 ].input_data_size,
+	          output_data,
+	          caes_context_aes_cfb_test_vectors[ 1 ].output_data_size,
+	          &error );
+
+	number_of_memset_calls = INT_MAX - caes_test_memset_attempts_before_fail;
+
+	caes_test_memset_attempts_before_fail = -1;
+
+	CAES_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	CAES_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+	/* Test libcaes_crypt_cfb with memset of internal_initialization_vector failing,
+	 * which is the last memset call
+	 */
+	caes_test_memset_attempts_before_fail = number_of_memset_calls - 1;
+
+	result = libcaes_crypt_cfb(
+	          context,
+	          caes_context_aes_cfb_test_vectors[ 1 ].mode,
+	          caes_context_aes_cfb_test_vectors[ 1 ].initialization_vector,
+	          caes_context_aes_cfb_test_vectors[ 1 ].initialization_vector_size,
+	          caes_context_aes_cfb_test_vectors[ 1 ].input_data,
+	          caes_context_aes_cfb_test_vectors[ 1 ].input_data_size,
+	          output_data,
+	          caes_context_aes_cfb_test_vectors[ 1 ].output_data_size,
+	          &error );
+
+	caes_test_memset_attempts_before_fail = -1;
+
+	CAES_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	CAES_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+#endif /* defined( HAVE_CAES_TEST_MEMORY ) && defined( OPTIMIZATION_DISABLED ) && defined( LIBCAES_HAVE_AES_SUPPORT ) */
 
 	/* Clean up
 	 */
@@ -9625,6 +9991,14 @@ int main(
 {
 	CAES_TEST_UNREFERENCED_PARAMETER( argc )
 	CAES_TEST_UNREFERENCED_PARAMETER( argv )
+
+#if !defined( LIBCAES_HAVE_AES_SUPPORT ) && defined( HAVE_CAES_TEST_MEMORY )
+
+	CAES_TEST_RUN(
+	 "libcaes_context_initialize",
+	 caes_test_context_initialize_tables_failing );
+
+#endif /* !defined( LIBCAES_HAVE_AES_SUPPORT ) && defined( HAVE_CAES_TEST_MEMORY ) */
 
 	CAES_TEST_RUN(
 	 "libcaes_context_initialize",
